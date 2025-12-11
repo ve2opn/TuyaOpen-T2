@@ -225,25 +225,39 @@ static void __sw_i2c_no_ack(SR_I2C_GPIO_T i2c_pin)
 static BOOL_T __sw_i2c_get_ack(SR_I2C_GPIO_T i2c_pin)
 {
     uint32_t timeout_count = 0;
+
+    /* Ensure line is released by master and slave can drive it */
     I2C_SCL_L();
     I2C_SDA_INIT_IN();
     I2C_DELAY(1);
 
-    while (I2C_SDA_READ()) {
-        if (timeout_count >= (delay_us * 3)) { // was too strict, see on T3: https://github.com/tuya/TuyaOpen-T3/blob/065639a0a76c5f7c564509b8fd8b64f7949da4f5/tuyaos/tuyaos_adapter/src/driver/tkl_i2c.c#L288
-            __sw_i2c_stop(i2c_pin);
-            tkl_log_output("wait ack timeout\n");
-            return FALSE;
+    /* Poll by generating a clock pulse and sampling SDA while SCL is HIGH.
+     * This matches I2C ACK timing: slave drives SDA during the SCL high period.
+     */
+    while (timeout_count < delay_us) {
+        /* Drive SCL high for one clock window */
+        I2C_SCL_H();
+        I2C_DELAY(delay_us);
+
+        /* Sample ACK bit while SCL is high */
+        if (!I2C_SDA_READ()) {
+            /* ACK received */
+            I2C_SCL_L();
+            /* Small hold after pulling SCL low to match other timing */
+            I2C_DELAY(1);
+            return TRUE;
         }
+
+        /* Bring SCL low, short wait, and try again */
+        I2C_SCL_L();
         I2C_DELAY(1);
         timeout_count++;
     }
 
-    I2C_SCL_H();
-    I2C_DELAY(delay_us);
-    I2C_SCL_L();
-
-    return TRUE;
+    /* timed out — stop and report */
+    __sw_i2c_stop(i2c_pin);
+    tkl_log_output("wait ack timeout\n");
+    return FALSE;
 }
 
 /**
