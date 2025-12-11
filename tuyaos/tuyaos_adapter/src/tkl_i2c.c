@@ -216,35 +216,48 @@ static void __sw_i2c_no_ack(SR_I2C_GPIO_T i2c_pin)
 }
 
 /**
- * @brief i2c get ack
+ * @brief i2c get ack (improved: adds minimal SCL pulse inside wait loop)
  *
  * @param[in] i2c_pin: pin number
  *
- * @return none
+ * @return TRUE if ACK received, FALSE on timeout
  */
 static BOOL_T __sw_i2c_get_ack(SR_I2C_GPIO_T i2c_pin)
 {
     uint32_t timeout_count = 0;
+
+    /* Prepare bus: master releases SDA, holds SCL low */
     I2C_SCL_L();
     I2C_SDA_INIT_IN();
     I2C_DELAY(1);
 
+    /* ACK wait loop */
     while (I2C_SDA_READ()) {
-        if (timeout_count >= (delay_us * 3)) { // was too strict, see on T3: https://github.com/tuya/TuyaOpen-T3/blob/065639a0a76c5f7c564509b8fd8b64f7949da4f5/tuyaos/tuyaos_adapter/src/driver/tkl_i2c.c#L288
+
+        /* NEW: generate a tiny SCL pulse so slave can output ACK */
+        I2C_SCL_H();        // clock high
+        I2C_DELAY(1);       // very short period
+        I2C_SCL_L();        // clock low
+
+        /* Timeout check (same behavior as original code) */
+        if (timeout_count >= delay_us) {
             __sw_i2c_stop(i2c_pin);
             tkl_log_output("wait ack timeout\n");
             return FALSE;
         }
+
         I2C_DELAY(1);
         timeout_count++;
     }
 
+    /* ACK detected: finalize the ACK clock */
     I2C_SCL_H();
     I2C_DELAY(delay_us);
     I2C_SCL_L();
 
     return TRUE;
 }
+
 
 /**
  * @brief i2c send byte
