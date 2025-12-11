@@ -230,7 +230,7 @@ static BOOL_T __sw_i2c_get_ack(SR_I2C_GPIO_T i2c_pin)
     I2C_DELAY(1);
 
     while (I2C_SDA_READ()) {
-        if (timeout_count >= (delay_us * 3)) { // was too strict, see on T3: https://github.com/tuya/TuyaOpen-T3/blob/065639a0a76c5f7c564509b8fd8b64f7949da4f5/tuyaos/tuyaos_adapter/src/driver/tkl_i2c.c#L288
+        if (timeout_count >= 500000) {  // was too short: if (timeout_count >= delay_us) {
             __sw_i2c_stop(i2c_pin);
             tkl_log_output("wait ack timeout\n");
             return FALSE;
